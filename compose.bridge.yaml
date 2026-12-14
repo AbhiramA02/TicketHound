@@ -1,0 +1,5 @@
+# Docker Desktop entrypoint for Mac and Windows.
+# The services live in compose.yaml.
+
+include:
+  - compose.yaml

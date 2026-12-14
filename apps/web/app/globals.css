@@ -1,0 +1,58 @@
+:root {
+  color-scheme: dark;
+  --ink: #12160f;
+  --paper: #f4f1e6;
+  --mute: #b7c0ae;
+  --lime: #d6f25c;
+  --line: #31402c;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--ink);
+  color: var(--paper);
+  font-family: "Avenir Next", "Segoe UI", sans-serif;
+}
+
+main {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 4rem 1.5rem;
+}
+
+h1 {
+  font-family: Palatino, Georgia, serif;
+  font-size: 2.5rem;
+  font-weight: 500;
+  margin: 0.25rem 0 1rem;
+}
+
+p {
+  line-height: 1.5;
+}
+
+.kicker {
+  color: var(--lime);
+  font-size: 0.75rem;
+  letter-spacing: 0.16em;
+  font-weight: 700;
+}
+
+.status {
+  margin-top: 2rem;
+  border: 1px solid var(--line);
+  padding: 1rem 1.25rem;
+}
+
+.status strong {
+  color: var(--lime);
+}
+
+.mute {
+  color: var(--mute);
+}
