@@ -1,0 +1,1 @@
+Next.js app will live here. Created in a later phase.
