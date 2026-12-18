@@ -1,48 +1,38 @@
-create table teams (
+create table users (
     id bigint generated always as identity primary key,
+    email text not null unique,
+    home_airport char(3) not null,
+    check (home_airport ~ '^[A-Z]{3}$')
+);
+
+create table trips (
+    id bigint generated always as identity primary key,
+    user_id bigint not null references users (id),
     name text not null,
-    abbreviation text not null unique,
-    city text not null
+    origin_iata char(3) not null,
+    destination_iata char(3) not null,
+    check (origin_iata ~ '^[A-Z]{3}$'),
+    check (destination_iata ~ '^[A-Z]{3}$'),
+    check (origin_iata <> destination_iata)
 );
 
-create table venues (
+create table trip_options (
     id bigint generated always as identity primary key,
-    name text not null,
-    city text not null,
-    state text,
-    timezone text not null
+    trip_id bigint not null references trips (id),
+    depart_on date not null,
+    return_on date not null,
+    unique (trip_id, depart_on, return_on),
+    check (return_on >= depart_on)
 );
 
-create table games (
+create table fare_checks (
     id bigint generated always as identity primary key,
-    home_team_id bigint not null references teams (id),
-    away_team_id bigint not null references teams (id),
-    venue_id bigint not null references venues (id),
-    starts_at timestamptz not null,
-    unique (home_team_id, away_team_id, starts_at),
-    check (home_team_id <> away_team_id)
+    trip_option_id bigint not null references trip_options (id),
+    partner text not null,
+    amount numeric(10, 2),
+    currency char(3) not null default 'USD',
+    outbound_url text,
+    checked_at timestamptz not null default now()
 );
 
-create table provider_events (
-    id bigint generated always as identity primary key,
-    game_id bigint not null references games (id),
-    provider text not null,
-    external_id text not null,
-    event_url text,
-    unique (provider, external_id),
-    unique (game_id, provider)
-);
-
-create table price_snapshots (
-    id bigint generated always as identity primary key,
-    provider_event_id bigint not null references provider_events (id),
-    captured_at timestamptz not null default now(),
-    currency text not null default 'USD',
-    lowest_price numeric(10, 2),
-    average_price numeric(10, 2),
-    highest_price numeric(10, 2),
-    listing_count integer
-);
-
-create index price_snapshots_latest
-    on price_snapshots (provider_event_id, captured_at desc);
+create index fare_checks_latest on fare_checks (trip_option_id, checked_at desc);
