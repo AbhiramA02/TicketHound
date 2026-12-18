@@ -1,4 +1,4 @@
-How to run this phase:
+How to run this phase: <br>
 cd services/api <br>
 python3 -m venv .venv <br>
 source  .venv/bin/activate  <br>
