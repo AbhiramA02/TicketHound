@@ -1,0 +1,106 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+//Creates type for the options of the trip.
+type Option = {
+    id: number;
+    depart_on: string;
+    return_on: string;
+    amount: string | number | null;
+    outbound_url: string | null;
+    checked_at: string | null;
+    previous_amount: string | number | null;
+    change: string | number | null;
+};
+
+//Creates type for the trip
+type Trip = {
+    name: string;
+    origin_iata: string;
+    destination_iata: string;
+    options: Option[];
+};
+
+const api = process.env.NEXT_PUBLIC_API_URL;
+
+//Formats the amount of the fare
+function money(value: string | number | null) {
+    if (value === null) return null;
+    return `$${Number(value).toFixed(0)}`;
+}
+
+//Formats the change of the fare
+function changeLabel(value: string | number | null) {
+    if (value === null) return "No previous fare";
+    const amount = Number(value);
+    if (amount > 0) return `Up $${amount.toFixed(0)}`;
+    if (amount < 0) return `Down $${Math.abs(amount).toFixed(0)}`;
+    return "Unchanged";
+}
+
+
+export default function TripView({ tripId }: { tripId: number }) {
+    const [trip, setTrip] = useState<Trip | null>(null);
+    const [error, setError] = useState<string | null>(null);
+    const [checking, setChecking] = useState(false);
+
+    async function loadTrip() {
+        const response = await fetch(`${api}/trips/${tripId}`);
+        if (!response.ok) throw new Error("Could not load trip");
+        setTrip(await response.json());
+    }
+
+    useEffect(() => {
+        loadTrip().catch((err: Error) => setError(err.message));
+    }, [tripId]);
+
+    async function checkPrices() {
+        setChecking(true);
+        setError(null);
+        try {
+            const response = await fetch(`${api}/trips/${tripId}/check`, { method: "POST" });
+            if (!response.ok) throw new Error("Check failed");
+            setTrip(await response.json());
+        } catch (err) {
+            setError(err instanceof Error ? err.message : "Check failed");
+        } finally {
+            setChecking(false);
+        }
+    }
+
+    if (error) return <p>{error}</p>
+    if (!trip) return <p>Loading trip...</p>
+
+    return (
+        <main>
+            <h1>{trip.name}</h1>
+            <p>
+                {trip.origin_iata} to {trip.destination_iata}
+            </p>
+            <button onClick={checkPrices} disabled={checking}>
+                {checking ? "Checking..." : "Check prices"}
+            </button>
+            <ol>
+                {trip.options.map((option) => (
+                    <li key={option.id}>
+                        <h2>
+                            {option.depart_on} to {option.return_on}
+                        </h2>
+                        {option.amount === null ? (
+                            <p>No recent fare</p>
+                        ) : (
+                            <>
+                                <p>{money(option.amount)}</p>
+                                <p>{changeLabel(option.change)}</p>
+                                {option.outbound_url ? (
+                                    <a href={option.outbound_url}>Open on Aviasales</a>
+                                ) : null}
+                            </>
+                        )}
+                    </li>
+                ))}
+            </ol>
+        </main>
+    );
+}

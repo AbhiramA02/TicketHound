@@ -38,13 +38,16 @@ def fetch_cheapest(origin: str, destination: str, depart_on, return_on) -> dict 
     data = body.get("data") or []
     return data[0] if data else None
 
+#Saves fare check results to PostgreSQL DB.
 def save_check(conn, option: dict) -> None:
+    #Retrieves cheapest flight prices from TravelPayouts API.
     fare = fetch_cheapest(
         option["origin_iata"],
         option["destination_iata"],
         option["depart_on"],
         option["return_on"],
     )
+    #Determines if fare is available and constructs URL for outbound flight.
     amount = None if fare is None else fare["price"]
     url = None if fare is None else AVIASALES + fare["link"]
     conn.execute(
@@ -56,7 +59,30 @@ def save_check(conn, option: dict) -> None:
     )
     print(option["depart_on"], amount, url)
 
+def check_trip(conn, trip_id: int) -> None:
+    options = conn.execute(
+        """
+        select
+            trip_options.id,
+            trips.origin_iata,
+            trips.destination_iata,
+            trip_options.depart_on,
+            trip_options.return_on
+        from trip_options
+        join trips on trips.id = trip_options.trip_id
+        where trips.id = %s and trip_options.depart_on > current_date
+        order by trip_options.depart_on
+        """,
+        (trip_id,),
+    ).fetchall()
+    if not options:
+        raise RuntimeError("This trip has no future date options.")
+    for option in options:
+        save_check(conn, option)
+
+#Determines which options to scan for fares.
 def main() -> None:
+    #Establishes connection to PostgreSQL DB as connection object (conn)
     with psycopg.connect(os.environ["DATABASE_URL"], row_factory=dict_row) as conn:
         options = conn.execute(
             """
