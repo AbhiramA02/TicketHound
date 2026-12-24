@@ -1,5 +1,5 @@
-import TripView from "./trip-view";
+import TripList from "./trip-list";
 
 export default function Home() {
-  return <TripView tripId={1} />
+  return <TripList/>
 }
