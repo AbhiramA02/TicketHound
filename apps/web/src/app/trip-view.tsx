@@ -74,6 +74,7 @@ export default function TripView({ tripId }: { tripId: number }) {
 
     return (
         <main>
+            <p><a href="/">Back to All Trips</a></p>
             <h1>{trip.name}</h1>
             <p>
                 {trip.origin_iata} to {trip.destination_iata}

@@ -118,7 +118,7 @@ export default function TripList() {
                 <p>
                     <label>
                         Destination{" "}
-                        <input value={destination} onChange={(event) => setOrigin(event.target.value)} maxLength={3} required/>
+                        <input value={destination} onChange={(event) => setDestination(event.target.value)} maxLength={3} required/>
                     </label>
                 </p>
                 {options.map((option, index) => (
