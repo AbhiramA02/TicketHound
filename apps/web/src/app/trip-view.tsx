@@ -65,12 +65,22 @@ export default function TripView({ tripId }: { tripId: number }) {
     async function checkPrices() {
         setChecking(true);
         setError(null);
-        const response = await fetch(`${api}/trips/${tripId}/check`, { method: "POST", credentials: "include" });
-        if(response.status === 401) {
-            router.push("/");
-            return;
+        try {
+            const response = await fetch(`${api}/trips/${tripId}/check`, {
+                method: "POST",
+                credentials: "include",
+            });
+            if(response.status === 401) {
+                router.push("/");
+                return;
+            }
+            if(!response.ok) throw new Error("Check failed");
+            setTrip(await response.json());
+        }catch(err){
+            setError(err instanceof Error ? err.message : "Check failed");
+        }finally{
+            setChecking(false);
         }
-        if(!response.ok) throw new Error("Check failed");
     }
 
     if (error) return <p>{error}</p>
