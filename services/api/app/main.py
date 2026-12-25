@@ -36,16 +36,7 @@ class TripCreate(BaseModel):
 
 load_dotenv(Path(__file__).resolve().parents[3] / ".env")
 
-#Creates application object, which Uvicorn looks for
-app = FastAPI(title="TicketHound API")
 
-#Configures CORS to allow requests from React Frontend to FastAPI Backend.
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["http://127.0.0.1:3000", "http://localhost:3000"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 
 class SignIn(BaseModel):
     email: str = Field(min_length=3)
@@ -72,6 +63,22 @@ class SignIn(BaseModel):
 #Establishes connection to PostgreSQL DB as connection object (conn)
 def connect():
     return psycopg.connect(os.environ["DATABASE_URL"], row_factory=dict_row)
+
+#Creates application object, which Uvicorn looks for
+app = FastAPI(title="TicketHound API")
+
+app.add_middleware(
+    SessionMiddleware, 
+    secret_key=os.environ["SESSION_SECRET"],
+    same_site="lax",
+)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://127.0.0.1:3000", "http://localhost:3000"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 #This is what executes when a HTTP GET request is made to the root URL
 @app.get("/")
@@ -209,19 +216,6 @@ def create_trip(body: TripCreate, request: Request) -> dict:
         
         conn.commit()
     return read_trip(trip["id"], request)
-
-app.add_middleware(
-    SessionMiddleware, 
-    secret_key=os.environ["SESSION_SECRET"],
-    same_site="lax",
-)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["http://127.0.0.1:3000", "http://localhost:3000"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 
 def current_user(request: Request) -> dict:
     user_id = request.session.get("user_id")
