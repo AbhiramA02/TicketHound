@@ -3,7 +3,7 @@ from pathlib import Path
 
 import psycopg
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from psycopg.rows import dict_row
 
@@ -12,6 +12,8 @@ from app.check_fare import check_trip
 from datetime import date
 
 from pydantic import BaseModel, Field, field_validator
+
+from starlette.middleware.sessions import SessionMiddleware
 
 class DatePair(BaseModel):
     depart_on:date
@@ -27,9 +29,10 @@ class TripCreate(BaseModel):
     @field_validator("origin_iata", "destination_iata")
     @classmethod
     def airport_code(cls, value: str) -> str:
-        if len(value) != 3 or not value.isalpha():
+        code = value.strip().upper()
+        if len(code) != 3 or not code.isalpha():
             raise ValueError("Airport codes must be three letters")
-        return value
+        return code
 
 load_dotenv(Path(__file__).resolve().parents[3] / ".env")
 
@@ -43,6 +46,28 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+class SignIn(BaseModel):
+    email: str = Field(min_length=3)
+    home_airport: str | None = None
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        email = value.strip().lower()
+        if "@" not in email:
+            raise ValueError("Email must contain @")
+        return email
+
+    @field_validator("home_airport")
+    @classmethod
+    def airport_code(cls, value: str | None) -> str | None:
+        if value is None or value.strip() == "":
+            return None
+        code = value.strip().upper()
+        if len(code) != 3 or not code.isalpha():
+            raise ValueError("Airport codes must be three letters")
+        return code
 
 #Establishes connection to PostgreSQL DB as connection object (conn)
 def connect():
@@ -60,28 +85,32 @@ def health() -> dict[str, str]:
 
 #This is what executes when a HTTP GET request is made to the trips URL, it returns a list of all trips.
 @app.get("/trips")
-def list_trips() -> list[dict]:
+def list_trips(request: Request) -> list[dict]:
+    user = current_user(request)
     with connect() as conn:
         return conn.execute(
             """
             select id, name, origin_iata, destination_iata
             from trips
+            where user_id = %s
             order by id desc
             """,
+            (user["id"],),
         ).fetchall()
 
 #This is what executes when a HTTP GET request is made to the trips/{trip_id} URL
 @app.get("/trips/{trip_id}")
-def read_trip(trip_id: int) -> dict:
+def read_trip(trip_id: int, request: Request) -> dict:
+    user = current_user(request)
     with connect() as conn:
         #Retrieves trip details using specific trip_id
         trip = conn.execute(
             """
             select id, name, origin_iata, destination_iata
             from trips
-            where id = %s
+            where id = %s and user_id = %s
             """,
-            (trip_id,),
+            (trip_id, user["id"]),
         ).fetchone()
         if trip is None:
             raise HTTPException(status_code=404, detail="Trip not found")
@@ -125,9 +154,10 @@ def read_trip(trip_id: int) -> dict:
 
 #This is what executes when the Check Fare button is clicked in the React Frontend.
 @app.post("/trips/{trip_id}/check")
-def check_trip_fares(trip_id: int) -> dict:
+def check_trip_fares(trip_id: int, request: Request) -> dict:
+    user = current_user(request)
     with connect() as conn:
-        trip = conn.execute("select id from trips where id = %s", (trip_id,)).fetchone()
+        trip = conn.execute("select id from trips where id = %s and user_id = %s", (trip_id, user["id"])).fetchone()
         if trip is None:
             raise HTTPException(status_code=404, detail="Trip not found")
         try:
@@ -135,11 +165,12 @@ def check_trip_fares(trip_id: int) -> dict:
         except RuntimeError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
         conn.commit()
-    return read_trip(trip_id)
+    return read_trip(trip_id, request)
 
 #This executes when the Create Trip button is clicked in the React Frontend.
 @app.post("/trips")
-def create_trip(body: TripCreate) -> dict:
+def create_trip(body: TripCreate, request: Request) -> dict:
+    user = current_user(request)
     #Validates that the origin and destination are different.
     if body.origin_iata == body.destination_iata:
         raise HTTPException(status_code=400, detail="Origin and destination must differ")
@@ -161,10 +192,10 @@ def create_trip(body: TripCreate) -> dict:
         trip = conn.execute(
             """
             insert into trips (user_id, name, origin_iata, destination_iata)
-            values (1, %s, %s, %s)
+            values (%s, %s, %s, %s)
             returning id, name, origin_iata, destination_iata
             """,
-            (body.name.strip(), body.origin_iata, body.destination_iata),
+            (user["id"], body.name.strip(), body.origin_iata, body.destination_iata),
         ).fetchone()
 
         for option in body.options:
@@ -177,4 +208,80 @@ def create_trip(body: TripCreate) -> dict:
             )
         
         conn.commit()
-    return read_trip(trip["id"])
+    return read_trip(trip["id"], request)
+
+app.add_middleware(
+    SessionMiddleware, 
+    secret_key=os.environ["SESSION_SECRET"],
+    same_site="lax",
+)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://127.0.0.1:3000", "http://localhost:3000"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+def current_user(request: Request) -> dict:
+    user_id = request.session.get("user_id")
+    if user_id is None:
+        raise HTTPException(status_code=401, detail="Sign in required")
+    with connect() as conn:
+        user = conn.execute(
+            """
+            select id, email, home_airport
+            from users
+            where id = %s
+            """,
+            (user_id,),
+        ).fetchone()
+    if user is None:
+        request.session.clear()
+        raise HTTPException(status_code=401, detail="Sign in required")
+    return user
+
+@app.post("/session")
+def sign_in(body: SignIn, request: Request) -> dict:
+    with connect() as conn:
+        user = conn.execute(
+            "select id, email, home_airport from users where email = %s",
+            (body.email,),
+        ).fetchone()
+
+        if user is None:
+            if body.home_airport is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Home airport is required for a new account",
+                )
+            user = conn.execute(
+                """
+                insert into users (email, home_airport)
+                values (%s, %s)
+                returning id, email, home_airport
+                """,
+                (body.email, body.home_airport),
+            ).fetchone()
+        elif body.home_airport is not None and body.home_airport != user["home_airport"]:
+            user = conn.execute(
+                """
+                update users
+                set home_airport = %s
+                where id = %s
+                returning id, email, home_airport
+                """,
+                (body.home_airport, user["id"]),
+            ).fetchone()
+        conn.commit()
+    request.session["user_id"] = user["id"]
+    return user
+
+@app.get("/session")
+def read_session(request: Request) -> dict:
+    return current_user(request)
+
+@app.delete("/session")
+def sign_out(request: Request) -> dict[str, str]:
+    request.session.clear()
+    return {"status": "signed_out"}
