@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 
 //Creates type for the options of the trip.
 type Option = {
@@ -44,10 +45,16 @@ export default function TripView({ tripId }: { tripId: number }) {
     const [trip, setTrip] = useState<Trip | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [checking, setChecking] = useState(false);
+    const router = useRouter();
 
     async function loadTrip() {
-        const response = await fetch(`${api}/trips/${tripId}`);
-        if (!response.ok) throw new Error("Could not load trip");
+        const response = await fetch(`${api}/trips/${tripId}`, { credentials: "include" });
+        if(response.status === 401) {
+            router.push("/");
+            return;
+        }
+        if(response.status === 404) throw new Error("Trip not found");
+        if(!response.ok) throw new Error("Could not load trip");
         setTrip(await response.json());
     }
 
@@ -58,15 +65,12 @@ export default function TripView({ tripId }: { tripId: number }) {
     async function checkPrices() {
         setChecking(true);
         setError(null);
-        try {
-            const response = await fetch(`${api}/trips/${tripId}/check`, { method: "POST" });
-            if (!response.ok) throw new Error("Check failed");
-            setTrip(await response.json());
-        } catch (err) {
-            setError(err instanceof Error ? err.message : "Check failed");
-        } finally {
-            setChecking(false);
+        const response = await fetch(`${api}/trips/${tripId}/check`, { method: "POST", credentials: "include" });
+        if(response.status === 401) {
+            router.push("/");
+            return;
         }
+        if(!response.ok) throw new Error("Check failed");
     }
 
     if (error) return <p>{error}</p>

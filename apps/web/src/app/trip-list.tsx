@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { readSession, SessionUser, signIn, signOut } from "./session";
 
 //Defines structure of trip summary that is returned from the FastAPI Backend.
 type TripSummary = {
@@ -29,19 +30,31 @@ export default function TripList() {
     const [name, setName] = useState("");
     const [origin, setOrigin] = useState("LAX");
     const [destination, setDestination] = useState("");
+    const [user, setUser] = useState<SessionUser | null>(null);
+    const [ready, setReady] = useState(false);
+    const [email, setEmail] = useState("");
+    const [homeAirport, setHomeAirport] = useState("");
     const [options, setOptions] = useState<DatePair[]>([
         {depart_on: "", return_on: ""},
         {depart_on: "", return_on: ""},
     ]);
 
     async function loadTrips() {
-        const response = await fetch(`${api}/trips`);
+        const response = await fetch(`${api}/trips`, { credentials: "include" });
         if (!response.ok) throw new Error("Failed to load trips");
         setTrips(await response.json());
     }
 
     useEffect(() => {
-        loadTrips().catch((error) => setError(error.message));
+        readSession().then(async (sessionUser) => {
+            setUser(sessionUser);
+            if (sessionUser) {
+                setOrigin(sessionUser.home_airport);
+                await loadTrips();
+            }
+        })
+        .catch((error) => setError(error.message))
+        .finally(() => setReady(true));
     }, []);
 
     function updateOption(index: number, field: keyof DatePair, value: string) {
@@ -59,6 +72,7 @@ export default function TripList() {
         try {
             const response = await fetch(`${api}/trips`, {
                 method: "POST",
+                credentials: "include",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     name,
@@ -80,12 +94,79 @@ export default function TripList() {
         }
     }
 
-    if (error && !trips) return <p>{error}</p>;
-    if (!trips) return <p>Loading Trips...</p>;
+    async function handleSignIn(event: FormEvent) {
+        event.preventDefault();
+        setError(null);
+        try {
+            const sessionUser = await signIn(email, homeAirport);
+            setUser(sessionUser);
+            setOrigin(sessionUser.home_airport);
+            await loadTrips();
+        } catch (error) {
+            setError(error instanceof Error ? error.message : "Could not sign in");
+        }
+    }
+
+    async function handleSignOut() {
+        setError(null);
+        try {
+            await signOut();
+            setUser(null);
+            setTrips(null);
+            setEmail("");
+            setHomeAirport("");
+            setOrigin("LAX");
+        } catch (error) {
+            setError(error instanceof Error ? error.message : "Could not sign out");
+        }
+    }
+
+    if (!ready) return <p>Loading...</p>;
+
+    if (!user) {
+        return (
+            <main>
+                <h1>TicketHound</h1>
+                <h2>Sign In</h2>
+                <form onSubmit={handleSignIn}>
+                    <p>
+                        <label>
+                            Email{" "}
+                            <input
+                                type="email"
+                                value={email}
+                                onChange={(event) => setEmail(event.target.value)}
+                                required
+                            />
+                        </label>
+                    </p>
+                    <p>
+                        <label>
+                            Home Airport{" "}
+                            <input
+                                value={homeAirport}
+                                onChange={(event) => setHomeAirport(event.target.value)}
+                                maxLength={3}
+                                required
+                            />
+                        </label>
+                    </p>
+                    {error ? <p>{error}</p> : null}
+                    <button type="submit">Sign In</button>
+                </form>
+            </main>
+        );
+    }
+    
+    if(!trips) return <p>Loading Trips...</p>;
 
     return (
         <main>
             <h1>TicketHound</h1>
+            <p>
+                Signed in as {user.email}{" "}
+                <button type="button" onClick={handleSignOut}>Sign Out</button>
+            </p>
             <h2>Your Trips</h2>
             {trips.length === 0 ? (
                 <p>No Trips Yet.</p>
