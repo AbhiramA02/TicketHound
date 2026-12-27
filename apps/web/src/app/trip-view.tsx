@@ -13,6 +13,8 @@ type Option = {
     checked_at: string | null;
     previous_amount: string | number | null;
     change: string | number | null;
+    last_real_amount: string | number | null;
+    last_real_checked_at: string | null;
 };
 
 //Creates type for the trip
@@ -29,6 +31,11 @@ const api = process.env.NEXT_PUBLIC_API_URL;
 function money(value: string | number | null) {
     if (value === null) return null;
     return `$${Number(value).toFixed(0)}`;
+}
+
+function checkedLabel(value: string | null) {
+    if (value === null) return null;
+    return new Date(value).toLocaleString();
 }
 
 //Formats the change of the fare
@@ -102,8 +109,23 @@ export default function TripView({ tripId }: { tripId: number }) {
                         <h2>
                             {option.depart_on} to {option.return_on}
                         </h2>
+                        {option.checked_at ? (
+                            <p>Checked {checkedLabel(option.checked_at)}</p>
+                        ) : (
+                            <p>Not checked yet</p>
+                        )}
                         {option.amount === null ? (
-                            <p>No recent fare</p>
+                            <>
+                                <p>No recent fare</p>
+                                {option.last_real_amount !== null ? (
+                                    <p>
+                                        Older fare {money(option.last_real_amount)}
+                                        {option.last_real_checked_at
+                                        ? `, checked ${checkedLabel(option.last_real_checked_at)}`
+                                        : ""}
+                                    </p>
+                                ) : null}
+                            </>
                         ) : (
                             <>
                                 <p>{money(option.amount)}</p>

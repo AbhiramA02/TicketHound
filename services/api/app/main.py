@@ -134,7 +134,9 @@ def read_trip(trip_id: int, request: Request) -> dict:
                 latest.outbound_url,
                 latest.checked_at,
                 previous.amount as previous_amount,
-                latest.amount - previous.amount as change
+                latest.amount - previous.amount as change,
+                last_real.amount as last_real_amount,
+                last_real.checked_at as last_real_checked_at
             from trip_options
             left join lateral (
                 select amount, currency, outbound_url, checked_at
@@ -150,6 +152,13 @@ def read_trip(trip_id: int, request: Request) -> dict:
                 order by checked_at desc
                 limit 1
             ) as previous on true
+            left join lateral (
+                select amount, checked_at
+                from fare_checks
+                where trip_option_id = trip_options.id and amount is not null
+                order by checked_at desc
+                limit 1
+            ) as last_real on true
             where trip_options.trip_id = %s and trip_options.depart_on > current_date
             order by latest.amount asc nulls last, trip_options.depart_on
             """,
