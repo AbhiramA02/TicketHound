@@ -136,10 +136,16 @@ def read_trip(trip_id: int, request: Request) -> dict:
                 previous.amount as previous_amount,
                 latest.amount - previous.amount as change,
                 last_real.amount as last_real_amount,
-                last_real.checked_at as last_real_checked_at
+                last_real.checked_at as last_real_checked_at,
+                latest.nearby_amount,
+                latest.nearby_depart_on,
+                latest.nearby_return_on,
+                latest.nearby_origin,
+                latest.nearby_destination,
+                latest.nearby_url
             from trip_options
             left join lateral (
-                select amount, currency, outbound_url, checked_at
+                select amount, currency, outbound_url, checked_at, nearby_amount, nearby_depart_on, nearby_return_on, nearby_origin, nearby_destination, nearby_url
                 from fare_checks
                 where trip_option_id = trip_options.id
                 order by checked_at desc

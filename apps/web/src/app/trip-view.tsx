@@ -15,6 +15,12 @@ type Option = {
     change: string | number | null;
     last_real_amount: string | number | null;
     last_real_checked_at: string | null;
+    nearby_amount: string | number | null;
+    nearby_depart_on: string | null;
+    nearby_return_on: string | null;
+    nearby_origin: string | null;
+    nearby_destination: string | null;
+    nearby_url: string | null;
 };
 
 //Creates type for the trip
@@ -122,7 +128,7 @@ export default function TripView({ tripId }: { tripId: number }) {
     if (!trip) return <p>Loading trip...</p>
 
     return (
-        <main className="mx-auto max-w-5xl px-6 py-8">
+        <main className="mx-auto max-w-6xl px-6 py-8">
             <p><a href="/">Back to All Trips</a></p>
             <h1 className="mt-4 text-2xl font-semibold">{trip.name}</h1>
             <p className="mt-1">
@@ -156,7 +162,7 @@ export default function TripView({ tripId }: { tripId: number }) {
                                 <p className="mt-1 text-sm">{changeLabel(option.change)}</p>
                             ) : null}
                         </div>
-                        <div className="sm:w-64 sm:text-right">
+                        <div className="sm:w-96 sm:shrink-0 sm:text-right">
                             {option.amount === null && option.last_real_amount !== null ? (
                                 <p className="text-sm">
                                     <span className="opacity-70">Older fare</span>{" "}
@@ -164,6 +170,31 @@ export default function TripView({ tripId }: { tripId: number }) {
                                     {option.last_real_checked_at ? (
                                         <span className="opacity-70"> · {checkedLabel(option.last_real_checked_at)}</span>
                                     ) : null}
+                                </p>
+                            ) : null}
+                            {option.amount === null && option.nearby_amount !== null && option.nearby_depart_on && option.nearby_return_on && option.nearby_origin && option.nearby_destination ? (
+                                <p className="mt-1 text-sm sm:whitespace-nowrap">
+                                    <span className="opacity-70">Nearby fare</span>{" "}
+                                    <span className="font-medium">{money(option.nearby_amount)}</span>
+                                    <span className="opacity-70">
+                                        {" "}· {option.nearby_origin} to {option.nearby_destination}
+                                        {" "}· {weekendLabel(option.nearby_depart_on, option.nearby_return_on)}
+                                    </span>
+                                    <br />
+                                    <a
+                                        className="underline"
+                                        href={
+                                            option.nearby_url
+                                            ?? searchUrl(
+                                                option.nearby_origin,
+                                                option.nearby_destination,
+                                                option.nearby_depart_on,
+                                                option.nearby_return_on,
+                                            )
+                                        }
+                                    >
+                                        Search Nearby on Aviasales
+                                    </a>
                                 </p>
                             ) : null}
                             {option.amount !== null && option.outbound_url ? (

@@ -32,7 +32,13 @@ create table fare_checks (
     amount numeric(10, 2),
     currency char(3) not null default 'USD',
     outbound_url text,
-    checked_at timestamptz not null default now()
+    checked_at timestamptz not null default now(),
+    nearby_amount numeric(10, 2),
+    nearby_depart_on date,
+    nearby_return_on date,
+    nearby_origin char(3),
+    nearby_destination char(3),
+    nearby_url text
 );
 
 create index fare_checks_latest on fare_checks (trip_option_id, checked_at desc);
