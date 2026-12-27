@@ -33,9 +33,26 @@ function money(value: string | number | null) {
     return `$${Number(value).toFixed(0)}`;
 }
 
+function weekendLabel(departOn: string, returnOn: string) {
+    const depart = new Date(`${departOn}T00:00:00`);
+    const returning = new Date(`${returnOn}T00:00:00`);
+    const departText = depart.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    const returnText = returning.toLocaleDateString(undefined, {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+    });
+    return `${departText} - ${returnText}`;
+}
+
 function checkedLabel(value: string | null) {
     if (value === null) return null;
-    return new Date(value).toLocaleString();
+    return new Date(value).toLocaleString(undefined, {
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+    });
 }
 
 //Formats the change of the fare
@@ -94,47 +111,56 @@ export default function TripView({ tripId }: { tripId: number }) {
     if (!trip) return <p>Loading trip...</p>
 
     return (
-        <main>
+        <main className="mx-auto max-w-5xl px-6 py-8">
             <p><a href="/">Back to All Trips</a></p>
-            <h1>{trip.name}</h1>
-            <p>
+            <h1 className="mt-4 text-2xl font-semibold">{trip.name}</h1>
+            <p className="mt-1">
                 {trip.origin_iata} to {trip.destination_iata}
             </p>
-            <button onClick={checkPrices} disabled={checking}>
+            <button className="mt-4" onClick={checkPrices} disabled={checking}>
                 {checking ? "Checking..." : "Check prices"}
             </button>
-            <ol>
-                {trip.options.map((option) => (
-                    <li key={option.id}>
-                        <h2>
-                            {option.depart_on} to {option.return_on}
-                        </h2>
-                        {option.checked_at ? (
-                            <p>Checked {checkedLabel(option.checked_at)}</p>
-                        ) : (
-                            <p>Not checked yet</p>
-                        )}
-                        {option.amount === null ? (
-                            <>
-                                <p>No recent fare</p>
-                                {option.last_real_amount !== null ? (
-                                    <p>
-                                        Older fare {money(option.last_real_amount)}
-                                        {option.last_real_checked_at
-                                        ? `, checked ${checkedLabel(option.last_real_checked_at)}`
-                                        : ""}
-                                    </p>
-                                ) : null}
-                            </>
-                        ) : (
-                            <>
-                                <p>{money(option.amount)}</p>
-                                <p>{changeLabel(option.change)}</p>
-                                {option.outbound_url ? (
-                                    <a href={option.outbound_url}>Open on Aviasales</a>
-                                ) : null}
-                            </>
-                        )}
+            <ol className="mt-6 flex list-none flex-col gap-2">
+                {trip.options.map((option, index) => (
+                    <li
+                        key={option.id}
+                        className="flex flex-col gap-3 rounded-md border border-black/10 px-4 py-3 sm:flex-row sm:items-center sm:justify-between dark:border-white/15"
+                    >
+                        <div className="sm:w-56">
+                            <p className="text-xs opacity-60">Option {index + 1}</p>
+                            <p className="font-medium">{weekendLabel(option.depart_on, option.return_on)}</p>
+                        </div>
+                        <div className="sm:w-56">
+                            {option.amount === null ? (
+                                <p className="text-lg">No recent fare</p>
+                            ) : (
+                                <p className="text-2xl font-semibold">{money(option.amount)}</p>
+                            )}
+                            <p className="mt-1 text-sm opacity-70">
+                                {option.checked_at
+                                    ? `Checked ${checkedLabel(option.checked_at)}`
+                                    : "Not checked yet"}
+                            </p>
+                            {option.amount !== null ? (
+                                <p className="mt-1 text-sm">{changeLabel(option.change)}</p>
+                            ) : null}
+                        </div>
+                        <div className="sm:w-64 sm:text-right">
+                            {option.amount === null && option.last_real_amount !== null ? (
+                                <p className="text-sm">
+                                    <span className="opacity-70">Older fare</span>{" "}
+                                    <span className="font-medium">{money(option.last_real_amount)}</span>
+                                    {option.last_real_checked_at ? (
+                                        <span className="opacity-70"> · {checkedLabel(option.last_real_checked_at)}</span>
+                                    ) : null}
+                                </p>
+                            ) : null}
+                            {option.amount !== null && option.outbound_url ? (
+                                <a className="text-sm underline" href={option.outbound_url}>
+                                    Open on Aviasales
+                                </a>
+                            ) : null}
+                        </div>
                     </li>
                 ))}
             </ol>
