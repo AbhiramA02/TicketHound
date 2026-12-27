@@ -45,6 +45,17 @@ function weekendLabel(departOn: string, returnOn: string) {
     return `${departText} - ${returnText}`;
 }
 
+function dayMonth(isoDate: string) {
+    const date = isoDate.slice(0, 10);
+    const month = date.slice(5, 7);
+    const day = date.slice(8, 10);
+    return `${day}${month}`;
+}
+
+function searchUrl(origin: string, destination: string, departOn: string, returnOn: string) {
+    return `https://www.aviasales.com/search/${origin}${dayMonth(departOn)}${destination}${dayMonth(returnOn)}1`;
+}
+
 function checkedLabel(value: string | null) {
     if (value === null) return null;
     return new Date(value).toLocaleString(undefined, {
@@ -160,6 +171,19 @@ export default function TripView({ tripId }: { tripId: number }) {
                                     Open on Aviasales
                                 </a>
                             ) : null}
+                            <p className="mt-1">
+                                <a
+                                    className="text-sm underline"
+                                    href={searchUrl(
+                                        trip.origin_iata,
+                                        trip.destination_iata,
+                                        option.depart_on,
+                                        option.return_on,
+                                    )}
+                                >
+                                    Search on Aviasales
+                                </a>
+                            </p>
                         </div>
                     </li>
                 ))}
