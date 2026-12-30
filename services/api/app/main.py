@@ -1,19 +1,17 @@
 import os
 from pathlib import Path
-
 import psycopg
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from psycopg.rows import dict_row
-
 from app.check_fare import check_trip
-
 from datetime import date
-
 from pydantic import BaseModel, Field, field_validator
-
 from starlette.middleware.sessions import SessionMiddleware
+from app.passwords import hash_password, verify_password
+
+load_dotenv(Path(__file__).resolve().parents[3] / ".env")
 
 class DatePair(BaseModel):
     depart_on:date
@@ -34,13 +32,9 @@ class TripCreate(BaseModel):
             raise ValueError("Airport codes must be three letters")
         return code
 
-load_dotenv(Path(__file__).resolve().parents[3] / ".env")
-
-
-
 class SignIn(BaseModel):
     email: str = Field(min_length=3)
-    home_airport: str | None = None
+    password: str = Field(min_length=8)
 
     @field_validator("email")
     @classmethod
@@ -50,11 +44,22 @@ class SignIn(BaseModel):
             raise ValueError("Email must contain @")
         return email
 
+class UserCreate(BaseModel):
+    email: str = Field(min_length=3)
+    password: str = Field(min_length=8)
+    home_airport: str
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        email = value.strip().lower()
+        if "@" not in email:
+            raise ValueError("Email must contain @")
+        return email
+    
     @field_validator("home_airport")
     @classmethod
-    def airport_code(cls, value: str | None) -> str | None:
-        if value is None or value.strip() == "":
-            return None
+    def airport_code(cls, value: str) -> str:
         code = value.strip().upper()
         if len(code) != 3 or not code.isalpha():
             raise ValueError("Airport codes must be three letters")
@@ -63,6 +68,24 @@ class SignIn(BaseModel):
 #Establishes connection to PostgreSQL DB as connection object (conn)
 def connect():
     return psycopg.connect(os.environ["DATABASE_URL"], row_factory=dict_row)
+
+def current_user(request: Request) -> dict:
+    user_id = request.session.get("user_id")
+    if user_id is None:
+        raise HTTPException(status_code=401, detail="Sign in required")
+    with connect() as conn:
+        user = conn.execute(
+            """
+            select id, email, home_airport
+            from users
+            where id = %s
+            """,
+            (user_id,),
+        ).fetchone()
+    if user is None:
+        request.session.clear()
+        raise HTTPException(status_code=401, detail="Sign in required")
+    return user
 
 #Creates application object, which Uvicorn looks for
 app = FastAPI(title="TicketHound API")
@@ -90,6 +113,59 @@ def hello() -> dict[str, str]:
 def health() -> dict[str, str]:
     return {"status": "ok"}
 
+@app.post("/users")
+def create_user(body: UserCreate, request: Request) -> dict:
+    with connect() as conn:
+        existing = conn.execute(
+            "select id from users where email = %s",
+            (body.email,),
+        ).fetchone()
+        if existing is not None:
+            raise HTTPException(status_code=409, detail = "User already exists")
+
+        user = conn.execute(
+            """
+            insert into users (email, password_hash, home_airport)
+            values (%s, %s, %s)
+            returning id, email, home_airport
+            """,
+            (body.email, hash_password(body.password), body.home_airport),
+        ).fetchone()
+        conn.commit()
+    request.session["user_id"] = user["id"]
+    return user
+
+@app.post("/session")
+def sign_in(body: SignIn, request: Request) -> dict:
+    with connect() as conn:
+        user = conn.execute(
+            """
+            select id, email, home_airport, password_hash
+            from users
+            where email = %s
+            """,
+            (body.email,),
+        ).fetchone()
+
+    if user is None or not verify_password(body.password, user["password_hash"]):
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+
+    request.session["user_id"] = user["id"]
+    return {
+        "id": user["id"],
+        "email": user["email"],
+        "home_airport": user["home_airport"],
+    }
+
+@app.get("/session")
+def read_session(request: Request) -> dict:
+    return current_user(request)
+
+@app.delete("/session")
+def sign_out(request: Request) -> dict[str, str]:
+    request.session.clear()
+    return {"status": "signed_out"}
+
 #This is what executes when a HTTP GET request is made to the trips URL, it returns a list of all trips.
 @app.get("/trips")
 def list_trips(request: Request) -> list[dict]:
@@ -104,6 +180,49 @@ def list_trips(request: Request) -> list[dict]:
             """,
             (user["id"],),
         ).fetchall()
+
+#This executes when the Create Trip button is clicked in the React Frontend.
+@app.post("/trips")
+def create_trip(body: TripCreate, request: Request) -> dict:
+    user = current_user(request)
+    #Validates that the origin and destination are different.
+    if body.origin_iata == body.destination_iata:
+        raise HTTPException(status_code=400, detail="Origin and destination must differ")
+
+    seen: set[tuple[date, date]] = set()
+
+    for option in body.options:
+        if option.return_on < option.depart_on:
+            raise HTTPException(status_code=400, detail="Return date must be on or after departure date")
+
+        pair = (option.depart_on, option.return_on)
+
+        if pair in seen:
+            raise HTTPException(status_code=400, detail="Each weekend dates must be unique")
+
+        seen.add(pair)
+    
+    with connect() as conn:
+        trip = conn.execute(
+            """
+            insert into trips (user_id, name, origin_iata, destination_iata)
+            values (%s, %s, %s, %s)
+            returning id, name, origin_iata, destination_iata
+            """,
+            (user["id"], body.name.strip(), body.origin_iata, body.destination_iata),
+        ).fetchone()
+
+        for option in body.options:
+            conn.execute(
+                """
+                insert into trip_options (trip_id, depart_on, return_on)
+                values (%s, %s, %s)
+                """,
+                (trip["id"], option.depart_on, option.return_on),
+            )
+        
+        conn.commit()
+    return read_trip(trip["id"], request)
 
 #This is what executes when a HTTP GET request is made to the trips/{trip_id} URL
 @app.get("/trips/{trip_id}")
@@ -188,109 +307,3 @@ def check_trip_fares(trip_id: int, request: Request) -> dict:
             raise HTTPException(status_code=400, detail=str(error)) from error
         conn.commit()
     return read_trip(trip_id, request)
-
-#This executes when the Create Trip button is clicked in the React Frontend.
-@app.post("/trips")
-def create_trip(body: TripCreate, request: Request) -> dict:
-    user = current_user(request)
-    #Validates that the origin and destination are different.
-    if body.origin_iata == body.destination_iata:
-        raise HTTPException(status_code=400, detail="Origin and destination must differ")
-
-    seen: set[tuple[date, date]] = set()
-
-    for option in body.options:
-        if option.return_on < option.depart_on:
-            raise HTTPException(status_code=400, detail="Return date must be on or after departure date")
-
-        pair = (option.depart_on, option.return_on)
-
-        if pair in seen:
-            raise HTTPException(status_code=400, detail="Each weekend dates must be unique")
-
-        seen.add(pair)
-    
-    with connect() as conn:
-        trip = conn.execute(
-            """
-            insert into trips (user_id, name, origin_iata, destination_iata)
-            values (%s, %s, %s, %s)
-            returning id, name, origin_iata, destination_iata
-            """,
-            (user["id"], body.name.strip(), body.origin_iata, body.destination_iata),
-        ).fetchone()
-
-        for option in body.options:
-            conn.execute(
-                """
-                insert into trip_options (trip_id, depart_on, return_on)
-                values (%s, %s, %s)
-                """,
-                (trip["id"], option.depart_on, option.return_on),
-            )
-        
-        conn.commit()
-    return read_trip(trip["id"], request)
-
-def current_user(request: Request) -> dict:
-    user_id = request.session.get("user_id")
-    if user_id is None:
-        raise HTTPException(status_code=401, detail="Sign in required")
-    with connect() as conn:
-        user = conn.execute(
-            """
-            select id, email, home_airport
-            from users
-            where id = %s
-            """,
-            (user_id,),
-        ).fetchone()
-    if user is None:
-        request.session.clear()
-        raise HTTPException(status_code=401, detail="Sign in required")
-    return user
-
-@app.post("/session")
-def sign_in(body: SignIn, request: Request) -> dict:
-    with connect() as conn:
-        user = conn.execute(
-            "select id, email, home_airport from users where email = %s",
-            (body.email,),
-        ).fetchone()
-
-        if user is None:
-            if body.home_airport is None:
-                raise HTTPException(
-                    status_code=400,
-                    detail="Home airport is required for a new account",
-                )
-            user = conn.execute(
-                """
-                insert into users (email, home_airport)
-                values (%s, %s)
-                returning id, email, home_airport
-                """,
-                (body.email, body.home_airport),
-            ).fetchone()
-        elif body.home_airport is not None and body.home_airport != user["home_airport"]:
-            user = conn.execute(
-                """
-                update users
-                set home_airport = %s
-                where id = %s
-                returning id, email, home_airport
-                """,
-                (body.home_airport, user["id"]),
-            ).fetchone()
-        conn.commit()
-    request.session["user_id"] = user["id"]
-    return user
-
-@app.get("/session")
-def read_session(request: Request) -> dict:
-    return current_user(request)
-
-@app.delete("/session")
-def sign_out(request: Request) -> dict[str, str]:
-    request.session.clear()
-    return {"status": "signed_out"}

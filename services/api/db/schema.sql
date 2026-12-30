@@ -1,6 +1,7 @@
 create table users (
     id bigint generated always as identity primary key,
     email text not null unique,
+    password_hash text not null,
     home_airport char(3) not null,
     check (home_airport ~ '^[A-Z]{3}$')
 );
