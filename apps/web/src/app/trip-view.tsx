@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { api } from "./session";
 
 //Creates type for the options of the trip.
 type Option = {
@@ -30,8 +31,6 @@ type Trip = {
     destination_iata: string;
     options: Option[];
 };
-
-const api = process.env.NEXT_PUBLIC_API_URL;
 
 //Formats the amount of the fare
 function money(value: string | number | null) {

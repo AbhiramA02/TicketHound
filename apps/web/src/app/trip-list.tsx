@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { readSession, SessionUser, signIn, signOut } from "./session";
+import { api,readSession, SessionUser, signIn, signOut, signUp } from "./session";
 
 //Defines structure of trip summary that is returned from the FastAPI Backend.
 type TripSummary = {
@@ -19,9 +19,6 @@ type DatePair = {
     return_on: string;
 };
 
-//Retrieves the FastAPI Backend URL from the environment variables.
-const api = process.env.NEXT_PUBLIC_API_URL;
-
 export default function TripList() {
     const router = useRouter();
     const [trips, setTrips] = useState<TripSummary[] | null>(null);
@@ -34,6 +31,8 @@ export default function TripList() {
     const [ready, setReady] = useState(false);
     const [email, setEmail] = useState("");
     const [homeAirport, setHomeAirport] = useState("");
+    const [password, setPassword] = useState("");
+    const [creatingAccount, setCreatingAccount] = useState(false);
     const [options, setOptions] = useState<DatePair[]>([
         {depart_on: "", return_on: ""},
         {depart_on: "", return_on: ""},
@@ -98,12 +97,27 @@ export default function TripList() {
         event.preventDefault();
         setError(null);
         try {
-            const sessionUser = await signIn(email, homeAirport);
+            const sessionUser = await signIn(email, password);
             setUser(sessionUser);
             setOrigin(sessionUser.home_airport);
+            setPassword("");
             await loadTrips();
         } catch (error) {
             setError(error instanceof Error ? error.message : "Could not sign in");
+        }
+    }
+
+    async function handleSignUp(event: FormEvent) {
+        event.preventDefault();
+        setError(null);
+        try {
+            const sessionUser = await signUp(email, password, homeAirport);
+            setUser(sessionUser);
+            setOrigin(sessionUser.home_airport);
+            setPassword("");
+            await loadTrips();
+        } catch (error) {
+            setError(error instanceof Error ? error.message : "Could not create account");
         }
     }
 
@@ -115,6 +129,7 @@ export default function TripList() {
             setTrips(null);
             setEmail("");
             setHomeAirport("");
+            setPassword("");
             setOrigin("LAX");
         } catch (error) {
             setError(error instanceof Error ? error.message : "Could not sign out");
@@ -127,38 +142,112 @@ export default function TripList() {
         return (
             <main>
                 <h1>TicketHound</h1>
-                <h2>Sign In</h2>
-                <form onSubmit={handleSignIn}>
-                    <p>
-                        <label>
-                            Email{" "}
-                            <input
-                                type="email"
-                                value={email}
-                                onChange={(event) => setEmail(event.target.value)}
-                                required
-                            />
-                        </label>
-                    </p>
-                    <p>
-                        <label>
-                            Home Airport{" "}
-                            <input
-                                value={homeAirport}
-                                onChange={(event) => setHomeAirport(event.target.value)}
-                                maxLength={3}
-                                required
-                            />
-                        </label>
-                    </p>
-                    {error ? <p>{error}</p> : null}
-                    <button type="submit">Sign In</button>
-                </form>
+                {creatingAccount ? (
+                    /* Create account form goes here */
+                    <>
+                        <h2>Create account</h2>
+                        <form onSubmit={handleSignUp}>
+                            <p>
+                                <label>
+                                    Email{" "}
+                                    <input
+                                        type="email"
+                                        value={email}
+                                        onChange={(event) => setEmail(event.target.value)}
+                                        required
+                                    />
+                                </label>
+                            </p>
+                            <p>
+                                <label>
+                                    Password{" "}
+                                    <input
+                                        type="password"
+                                        value={password}
+                                        onChange={(event) => setPassword(event.target.value)}
+                                        required
+                                        minLength={8}
+                                        autoComplete="new-password"
+                                    />
+                                </label>
+                            </p>
+                            <p>
+                                <label>
+                                    Home Airport{" "}
+                                    <input
+                                        value={homeAirport}
+                                        onChange={(event) => setHomeAirport(event.target.value)}
+                                        maxLength={3}
+                                        required
+                                    />
+                                </label>
+                            </p>
+                            {error ? <p>{error}</p> : null}
+                            <button type="submit">Create account</button>
+                        </form>
+                        <p>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setCreatingAccount(false);
+                                    setError(null);
+                                }}
+                            >
+                                Sign In
+                            </button>
+                        </p>
+                    </>
+                ) : (
+                    <>
+                        <h2>Sign In</h2>
+                        <form onSubmit={handleSignIn}>
+                            <p>
+                                <label>
+                                    Email{" "}
+                                    <input
+                                        type="email"
+                                        value={email}
+                                        onChange={(event) => setEmail(event.target.value)}
+                                        required
+                                    />
+                                </label>
+                            </p>
+                            <p>
+                                <label>
+                                    Password{" "}
+                                    <input
+                                        type="password"
+                                        value={password}
+                                        onChange={(event) => setPassword(event.target.value)}
+                                        required
+                                        minLength={8}
+                                        autoComplete="current-password"
+                                    />
+                                </label>
+                            </p>
+                            {error ? <p>{error}</p> : null}
+                            <button type="submit">Sign In</button>
+                        </form>
+                        <p>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setCreatingAccount(true);
+                                    setError(null);
+                                }}
+                            >
+                                Create account
+                            </button>
+                        </p>
+                    </>
+                )}
             </main>
         );
     }
     
-    if(!trips) return <p>Loading Trips...</p>;
+    if(!trips){
+        return <p>{error ?? "Loading Trips..."}</p>
+    }
 
     return (
         <main>

@@ -1,5 +1,5 @@
 //This file informs the React Frontend who is signed in.
-const api = process.env.NEXT_PUBLIC_API_URL;
+export const api = "/api";
 
 export type SessionUser = {
     id: number;
@@ -14,16 +14,34 @@ export async function readSession(): Promise<SessionUser | null> {
     return response.json();
 }
 
-export async function signIn(email: string, homeAirport: string): Promise<SessionUser> {
+export async function signIn(email: string, password: string): Promise<SessionUser> {
     const response = await fetch(`${api}/session`, {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, home_airport: homeAirport }),
+        body: JSON.stringify({ email, password }),
     });
     if(!response.ok){
         const body = await response.json().catch(() => null);
         throw new Error(typeof body?.detail === "string" ? body.detail : "Could not sign in");
+    }
+    return response.json();
+}
+
+export async function signUp(email: string, password: string, homeAirport: string): Promise<SessionUser> {
+    const response = await fetch(`${api}/users`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+            email,
+            password,
+            home_airport: homeAirport,
+        }),
+    });
+    if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        throw new Error(typeof body?.detail === "string" ? body.detail : "Could not create account");
     }
     return response.json();
 }
